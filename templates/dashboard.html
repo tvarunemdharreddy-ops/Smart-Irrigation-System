@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Irrigation System — Dashboard</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --green: #2ecc71; --blue: #3498db; --orange: #e67e22;
+      --red: #e74c3c; --dark: #1a1a2e; --card: #ffffff;
+    }
+    body { background: #f0f4f8; font-family: 'Segoe UI', sans-serif; }
+
+    /* Sidebar */
+    .sidebar {
+      width: 230px; min-height: 100vh; position: fixed;
+      background: linear-gradient(180deg, #0f2027, #203a43, #2c5364);
+      padding-top: 20px; z-index: 100;
+    }
+    .sidebar .brand { color: #2ecc71; font-size: 1.2rem; font-weight: 700;
+      padding: 10px 20px 20px; border-bottom: 1px solid #ffffff15; }
+    .sidebar .nav-link { color: #ffffffaa; padding: 10px 20px;
+      border-radius: 0 25px 25px 0; margin: 2px 10px 2px 0; transition: .2s; }
+    .sidebar .nav-link:hover, .sidebar .nav-link.active {
+      background: #2ecc7125; color: #2ecc71; }
+    .sidebar .nav-link i { width: 22px; }
+
+    /* Main */
+    .main { margin-left: 230px; padding: 25px; }
+    .topbar { background: white; border-radius: 14px; padding: 15px 25px;
+      margin-bottom: 25px; display:flex; justify-content:space-between;
+      align-items:center; box-shadow: 0 2px 12px #0001; }
+
+    /* Sensor Cards */
+    .sensor-card { border: none; border-radius: 18px; padding: 25px;
+      color: white; position: relative; overflow: hidden;
+      box-shadow: 0 6px 20px #0002; transition: transform .2s; }
+    .sensor-card:hover { transform: translateY(-3px); }
+    .sensor-card .value { font-size: 2.5rem; font-weight: 700; }
+    .sensor-card .label { opacity: .8; font-size: .9rem; }
+    .sensor-card .bg-icon { font-size: 4rem; opacity: .15;
+      position: absolute; right: 15px; bottom: 10px; }
+
+    /* Pump Status */
+    .pump-card { border-radius: 18px; padding: 30px; text-align: center;
+      border: 3px solid; transition: all .4s; }
+    .pump-card.on  { background: #d5f5e3; border-color: #2ecc71; }
+    .pump-card.off { background: #fdf2e9; border-color: #e67e22; }
+    .pump-icon { font-size: 4rem; margin-bottom: 10px; }
+    .pump-card.on  .pump-icon { color: #2ecc71; animation: spin 2s linear infinite; }
+    .pump-card.off .pump-icon { color: #e67e22; }
+    @keyframes spin { from{transform:rotate(0)} to{transform:rotate(360deg)} }
+
+    /* Moisture gauge */
+    .gauge-wrap { position: relative; display: inline-block; }
+    .gauge-label { position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%,-30%); text-align:center; }
+
+    /* Chart card */
+    .chart-card { background: white; border-radius: 18px;
+      padding: 25px; box-shadow: 0 3px 15px #0001; }
+
+    /* Alert bar */
+    .alert-bar { border-radius: 12px; }
+
+    /* Threshold slider */
+    input[type=range] { accent-color: #2ecc71; }
+
+    /* Mode badge */
+    .mode-badge { font-size: .85rem; padding: 6px 15px; border-radius: 20px; font-weight: 600; }
+
+    /* Blinking dot */
+    .blink { animation: blink 1s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.2} }
+  </style>
+</head>
+<body>
+
+<!-- Sidebar -->
+<div class="sidebar">
+  <div class="brand"><i class="fas fa-seedling me-2"></i>IrriSmart</div>
+  <nav class="nav flex-column mt-3">
+    <a class="nav-link active" href="/"><i class="fas fa-tachometer-alt me-2"></i>Dashboard</a>
+    <a class="nav-link" href="/history"><i class="fas fa-history me-2"></i>Sensor Logs</a>
+    <a class="nav-link" href="/settings"><i class="fas fa-sliders-h me-2"></i>Settings</a>
+  </nav>
+  <div class="mt-auto p-3 position-absolute bottom-0 w-100">
+    <div class="text-white-50 small text-center">ESP8266 NodeMCU Simulation</div>
+    <div class="text-center mt-1">
+      <span class="blink" style="color:#2ecc71;">●</span>
+      <span class="text-white-50 small ms-1">Live</span>
+    </div>
+  </div>
+</div>
+
+<!-- Main Content -->
+<div class="main">
+  <!-- Topbar -->
+  <div class="topbar">
+    <div>
+      <h5 class="mb-0 fw-bold"><i class="fas fa-tint me-2 text-primary"></i>Smart Irrigation Dashboard</h5>
+      <small class="text-muted">ESP8266 + Soil Moisture Sensor + DHT11</small>
+    </div>
+    <div class="d-flex align-items-center gap-3">
+      <span id="mode-badge" class="mode-badge bg-success text-white">AUTO MODE</span>
+      <span class="text-muted small"><i class="fas fa-clock me-1"></i><span id="clock">--:--:--</span></span>
+    </div>
+  </div>
+
+  <!-- Alerts -->
+  <div id="alerts-section" class="mb-4"></div>
+
+  <!-- Sensor Cards Row -->
+  <div class="row g-4 mb-4">
+    <div class="col-md-3">
+      <div class="sensor-card" style="background:linear-gradient(135deg,#11998e,#38ef7d);">
+        <div class="label"><i class="fas fa-water me-1"></i> Soil Moisture</div>
+        <div class="value" id="moisture-val">--</div>
+        <div class="label">%</div>
+        <div class="mt-2">
+          <div class="progress bg-white bg-opacity-25 rounded-pill" style="height:8px;">
+            <div id="moisture-bar" class="progress-bar bg-white" style="width:0%"></div>
+          </div>
+        </div>
+        <div class="bg-icon"><i class="fas fa-tint"></i></div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="sensor-card" style="background:linear-gradient(135deg,#f093fb,#f5576c);">
+        <div class="label"><i class="fas fa-thermometer-half me-1"></i> Temperature</div>
+        <div class="value" id="temp-val">--</div>
+        <div class="label">°C</div>
+        <div class="mt-2 small opacity-75" id="temp-status">Reading...</div>
+        <div class="bg-icon"><i class="fas fa-thermometer-half"></i></div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="sensor-card" style="background:linear-gradient(135deg,#4facfe,#00f2fe);">
+        <div class="label"><i class="fas fa-cloud me-1"></i> Humidity</div>
+        <div class="value" id="humid-val">--</div>
+        <div class="label">%</div>
+        <div class="mt-2 small opacity-75" id="humid-status">Reading...</div>
+        <div class="bg-icon"><i class="fas fa-cloud-rain"></i></div>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="sensor-card" style="background:linear-gradient(135deg,#667eea,#764ba2);">
+        <div class="label"><i class="fas fa-chart-line me-1"></i> Water Saved</div>
+        <div class="value" id="water-val">0</div>
+        <div class="label">Litres</div>
+        <div class="mt-2 small opacity-75"><span id="pump-cycles">0</span> pump cycles</div>
+        <div class="bg-icon"><i class="fas fa-leaf"></i></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pump Control + Chart -->
+  <div class="row g-4 mb-4">
+    <!-- Pump Status -->
+    <div class="col-md-4">
+      <div class="pump-card off" id="pump-card">
+        <div class="pump-icon"><i class="fas fa-fan" id="pump-icon"></i></div>
+        <h5 class="fw-bold" id="pump-status-text">PUMP OFF</h5>
+        <p class="text-muted small" id="pump-reason">Moisture level is OK</p>
+        <hr>
+        <div class="d-flex gap-2 justify-content-center mb-3">
+          <button class="btn btn-success rounded-pill px-3" onclick="setPump('on')">
+            <i class="fas fa-play me-1"></i>Force ON
+          </button>
+          <button class="btn btn-warning rounded-pill px-3" onclick="setPump('off')">
+            <i class="fas fa-stop me-1"></i>Force OFF
+          </button>
+        </div>
+        <div class="d-flex gap-2 justify-content-center">
+          <button class="btn btn-outline-success btn-sm rounded-pill" onclick="setMode('auto')">
+            <i class="fas fa-robot me-1"></i>Auto
+          </button>
+          <button class="btn btn-outline-secondary btn-sm rounded-pill" onclick="setMode('manual')">
+            <i class="fas fa-hand-paper me-1"></i>Manual
+          </button>
+        </div>
+      </div>
+
+      <!-- Threshold Card -->
+      <div class="chart-card mt-4">
+        <h6 class="fw-bold mb-3"><i class="fas fa-sliders-h me-2 text-success"></i>Moisture Thresholds</h6>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Pump ON below: <span id="thr-low-val" class="text-danger fw-bold">50</span>%</label>
+          <input type="range" class="form-range" id="thr-low" min="10" max="60" value="50"
+                 oninput="document.getElementById('thr-low-val').textContent=this.value">
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Pump OFF above: <span id="thr-high-val" class="text-success fw-bold">56</span>%</label>
+          <input type="range" class="form-range" id="thr-high" min="30" max="90" value="56"
+                 oninput="document.getElementById('thr-high-val').textContent=this.value">
+        </div>
+        <button class="btn btn-primary btn-sm rounded-pill w-100" onclick="saveThresholds()">
+          <i class="fas fa-save me-1"></i>Save Thresholds
+        </button>
+      </div>
+    </div>
+
+    <!-- Live Chart -->
+    <div class="col-md-8">
+      <div class="chart-card h-100">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <h6 class="fw-bold mb-0"><i class="fas fa-chart-area me-2 text-primary"></i>Live Sensor Data</h6>
+          <span class="badge bg-success rounded-pill"><span class="blink">●</span> Live</span>
+        </div>
+        <canvas id="sensorChart" height="220"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stats Row -->
+  <div class="row g-4">
+    <div class="col-md-4">
+      <div class="chart-card">
+        <h6 class="fw-bold mb-3"><i class="fas fa-info-circle me-2 text-info"></i>System Info</h6>
+        <table class="table table-sm mb-0">
+          <tr><td class="text-muted">Device</td><td><strong>ESP8266 NodeMCU</strong></td></tr>
+          <tr><td class="text-muted">Moisture Sensor</td><td><strong>Analog Pin A0</strong></td></tr>
+          <tr><td class="text-muted">Temp/Humidity</td><td><strong>DHT11 (Pin D3)</strong></td></tr>
+          <tr><td class="text-muted">Motor Pin</td><td><strong>Digital Pin D0</strong></td></tr>
+          <tr><td class="text-muted">Uptime</td><td><strong id="uptime">0s</strong></td></tr>
+          <tr><td class="text-muted">Mode</td><td><strong id="mode-text">AUTO</strong></td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="col-md-4">
+      <div class="chart-card">
+        <h6 class="fw-bold mb-3"><i class="fas fa-leaf me-2 text-success"></i>Crop Status</h6>
+        <div id="crop-status">
+          <div class="d-flex align-items-center mb-3">
+            <div style="width:50px;height:50px;border-radius:50%;background:#d5f5e3;display:flex;align-items:center;justify-content:center;font-size:1.5rem;">🌱</div>
+            <div class="ms-3">
+              <div class="fw-bold">Current Crop</div>
+              <div class="text-muted small">Wheat / Rice (50-55% optimal)</div>
+            </div>
+          </div>
+          <div class="mb-2 small"><span class="fw-semibold">Moisture:</span>
+            <span id="crop-moisture-status" class="badge bg-secondary ms-2">Checking...</span></div>
+          <div class="mb-2 small"><span class="fw-semibold">Temperature:</span>
+            <span id="crop-temp-status" class="badge bg-secondary ms-2">Checking...</span></div>
+          <div class="small"><span class="fw-semibold">Overall:</span>
+            <span id="crop-overall" class="badge bg-secondary ms-2">Checking...</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="col-md-4">
+      <div class="chart-card">
+        <h6 class="fw-bold mb-3"><i class="fas fa-bell me-2 text-warning"></i>Last Readings Log</h6>
+        <div id="mini-log" style="max-height:180px;overflow-y:auto;">
+          <p class="text-muted small">Loading...</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+// ── Live Chart Setup ──
+const ctx = document.getElementById('sensorChart').getContext('2d');
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels: [],
+    datasets: [
+      { label: 'Moisture %', data: [], borderColor: '#2ecc71', backgroundColor: '#2ecc7120',
+        tension: .4, fill: true, pointRadius: 3 },
+      { label: 'Temperature °C', data: [], borderColor: '#e74c3c', backgroundColor: '#e74c3c10',
+        tension: .4, fill: false, pointRadius: 3 },
+      { label: 'Humidity %', data: [], borderColor: '#3498db', backgroundColor: '#3498db10',
+        tension: .4, fill: false, pointRadius: 3 }
+    ]
+  },
+  options: {
+    responsive: true, animation: false,
+    plugins: { legend: { position: 'top' } },
+    scales: {
+      y: { min: 0, max: 100, grid: { color: '#f0f0f0' } },
+      x: { grid: { display: false } }
+    }
+  }
+});
+
+// ── Clock ──
+function tick() { document.getElementById('clock').textContent = new Date().toLocaleTimeString(); }
+tick(); setInterval(tick, 1000);
+
+// ── Fetch & Update ──
+async function fetchData() {
+  try {
+    const res  = await fetch('/api/sensors');
+    const data = await res.json();
+    updateUI(data);
+  } catch(e) { console.error(e); }
+}
+
+function updateUI(data) {
+  // Sensor values
+  document.getElementById('moisture-val').textContent = data.moisture;
+  document.getElementById('moisture-bar').style.width  = data.moisture + '%';
+  document.getElementById('temp-val').textContent      = data.temperature;
+  document.getElementById('humid-val').textContent     = data.humidity;
+  document.getElementById('water-val').textContent     = data.water_saved;
+  document.getElementById('pump-cycles').textContent   = data.pump_cycles;
+
+  // Uptime
+  const u = data.uptime;
+  const uStr = u < 60 ? u+'s' : u < 3600 ? Math.floor(u/60)+'m '+u%60+'s' : Math.floor(u/3600)+'h '+Math.floor((u%3600)/60)+'m';
+  document.getElementById('uptime').textContent = uStr;
+
+  // Temp status
+  document.getElementById('temp-status').textContent =
+    data.temperature > 35 ? '🌡️ High — Check shade' :
+    data.temperature < 15 ? '❄️ Cold — Frost risk'  : '✅ Normal range';
+  document.getElementById('humid-status').textContent =
+    data.humidity > 80 ? '💧 Very humid' :
+    data.humidity < 30 ? '🏜️ Very dry'   : '✅ Comfortable';
+
+  // Pump card
+  const card = document.getElementById('pump-card');
+  const icon = document.getElementById('pump-icon');
+  card.className = 'pump-card ' + (data.pump_on ? 'on' : 'off');
+  document.getElementById('pump-status-text').textContent = data.pump_on ? '💧 PUMP ON' : '⏸️ PUMP OFF';
+  document.getElementById('pump-reason').textContent = data.pump_on
+    ? `Watering crops... (moisture: ${data.moisture}%)`
+    : `Moisture OK — no watering needed (${data.moisture}%)`;
+
+  // Mode
+  const modeBadge = document.getElementById('mode-badge');
+  modeBadge.textContent   = data.mode.toUpperCase() + ' MODE';
+  modeBadge.className     = 'mode-badge ' + (data.mode==='auto' ? 'bg-success' : 'bg-warning text-dark') + ' text-white';
+  document.getElementById('mode-text').textContent = data.mode.toUpperCase();
+
+  // Alerts
+  const alertsDiv = document.getElementById('alerts-section');
+  if (data.alerts.length > 0) {
+    alertsDiv.innerHTML = data.alerts.map(a =>
+      `<div class="alert alert-${a.type} alert-dismissible fade show alert-bar py-2 mb-2">
+        ${a.msg}<button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+      </div>`).join('');
+  } else {
+    alertsDiv.innerHTML = '';
+  }
+
+  // Crop status
+  const m = data.moisture;
+  document.getElementById('crop-moisture-status').textContent =
+    m >= 50 && m <= 60 ? '✅ Optimal' : m < 50 ? '⚠️ Too Dry' : '💧 Too Wet';
+  document.getElementById('crop-moisture-status').className =
+    'badge ms-2 ' + (m>=50&&m<=60 ? 'bg-success' : m<50 ? 'bg-warning text-dark' : 'bg-info');
+  document.getElementById('crop-temp-status').textContent =
+    data.temperature >= 20 && data.temperature <= 35 ? '✅ Good' : '⚠️ Check';
+  document.getElementById('crop-temp-status').className =
+    'badge ms-2 ' + (data.temperature>=20&&data.temperature<=35 ? 'bg-success' : 'bg-warning text-dark');
+  const good = (m>=50&&m<=60) && data.temperature>=20 && data.temperature<=35;
+  document.getElementById('crop-overall').textContent = good ? '🌱 Healthy' : '⚠️ Needs attention';
+  document.getElementById('crop-overall').className = 'badge ms-2 ' + (good ? 'bg-success' : 'bg-warning text-dark');
+
+  // Mini log
+  const log = document.getElementById('mini-log');
+  const history = data.history.slice().reverse().slice(0,8);
+  log.innerHTML = history.map(h =>
+    `<div class="d-flex justify-content-between border-bottom pb-1 mb-1 small">
+      <span class="text-muted">${h.time}</span>
+      <span>💧${h.moisture}%</span>
+      <span>🌡️${h.temperature}°C</span>
+      <span class="${h.pump ? 'text-success' : 'text-muted'}">${h.pump ? '⚡ON' : '○OFF'}</span>
+    </div>`).join('') || '<p class="text-muted small">No data yet.</p>';
+
+  // Chart
+  const h = data.history;
+  chart.data.labels = h.map(r => r.time);
+  chart.data.datasets[0].data = h.map(r => r.moisture);
+  chart.data.datasets[1].data = h.map(r => r.temperature);
+  chart.data.datasets[2].data = h.map(r => r.humidity);
+  chart.update('none');
+}
+
+// ── Controls ──
+async function setPump(action) {
+  await fetch('/api/pump', { method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({action}) });
+  fetchData();
+}
+
+async function setMode(mode) {
+  await fetch('/api/mode', { method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({mode}) });
+  fetchData();
+}
+
+async function saveThresholds() {
+  const low  = document.getElementById('thr-low').value;
+  const high = document.getElementById('thr-high').value;
+  await fetch('/api/threshold', { method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({low, high}) });
+  alert(`✅ Thresholds saved: ON < ${low}%, OFF > ${high}%`);
+}
+
+// ── Auto refresh every 2 seconds ──
+fetchData();
+setInterval(fetchData, 2000);
+</script>
+</body>
+</html>
